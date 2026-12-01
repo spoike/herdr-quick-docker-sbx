@@ -12,7 +12,7 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, props, run, closeOverlay, shared, window } from "herdr";
+import { theme, props, run, closeOverlay, home, shared, window } from "herdr";
 
 const MAP = "herdr-quick-docker-sbx.map";
 const MODE_NAME = { tab: "new tab", here: "this terminal", split: "split right" };
@@ -23,6 +23,15 @@ const norm = (p) => {
 };
 const baseOf = (p) => String(p).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || String(p);
 const isRunning = (sb) => /running|up\b/i.test(sb.status);
+const keyOf = (it) => it.kind === "sb" ? `sb:${it.sb.name}` : `new:${it.agent.id}`;
+
+// Text as shown, with the home folder as "~". Display only: commands keep the real path.
+const tilde = (text) => {
+  const h = String(home() ?? "").replace(/[\\/]+$/, "");
+  if (!h) return String(text);
+  const pattern = h.split(/[\\/]/).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]");
+  return String(text).replace(new RegExp(`${pattern}(?![\\w.-])`, window()?.platform === "windows" ? "gi" : "g"), "~");
+};
 
 function context(v) {
   const space = v.space();
@@ -37,19 +46,26 @@ function context(v) {
   const defOf = (sb) => v.AGENTS.find((a) => a.id === sb.agent) ?? v.AGENTS.find((a) => sb.name.startsWith(`${a.id}-`)) ?? null;
   // New sandboxes: one per agent that has none here. bash is in every sandbox, so no shell entry.
   const missing = workspace ? v.agents(workspace).filter((a) => a.id !== "shell" && !v.own(a, workspace)) : [];
-  return { space, project, remote, workspace, sbs, shell, defOf, missing, explicit: Boolean(space && shared(MAP)?.[space.id]) };
+  const saved = space && shared(MAP)?.[space.id]?.workspace;
+  const explicit = Boolean(saved && workspace && norm(saved) === norm(workspace)); // a saved choice that's in use
+  return { space, project, remote, workspace, sbs, shell, defOf, missing, explicit };
 }
 
 export function renderDialog(v, cx) {
   const t = theme();
   const c = context(v);
-  if (!c.workspace && c.project && !c.remote) v.changing = true;
-  const open = v.changing || !c.workspace;
+  // Folder pills on request, or once the list has loaded and no workspace covers the project.
+  const open = v.changing || (!c.workspace && Boolean(v.list));
   const loaded = Boolean(v.list) && Boolean(c.workspace) && !c.remote;
+  const error = v.listError ?? v.error;
 
   const items = [...c.sbs.map((sb) => ({ kind: "sb", sb })), ...c.missing.map((agent) => ({ kind: "new", agent }))];
-  const i = Math.min(v.sel, Math.max(0, items.length - 1));
+  // The selection follows its entry, not its position: the list re-sorts as sandboxes start and stop.
+  let i = items.findIndex((it) => keyOf(it) === v.selKey);
+  if (i < 0 && v.selKey?.startsWith("new:")) i = items.findIndex((it) => it.kind === "sb" && c.defOf(it.sb)?.id === v.selKey.slice(4));
+  if (i < 0) i = Math.max(0, Math.min(v.sel, items.length - 1));
   const cur = loaded ? items[i] : null;
+  if (cur) { v.sel = i; v.selKey = keyOf(cur); }
   const busy = Boolean(v.busy);
   const mode = v.mode();
 
@@ -63,7 +79,7 @@ export function renderDialog(v, cx) {
   }
   const ci = Math.min(v.cmdSel, Math.max(0, cmds.length - 1));
   const start = (cx, def, m = mode) => { if (!busy && cur?.kind === "sb" && def) v.launch(cx, def, cur.sb, c.project, m); };
-  const move = (n) => { v.sel = n; v.cmdSel = 0; v.confirm = null; };
+  const move = (n) => { v.sel = n; v.selKey = items[n] ? keyOf(items[n]) : null; v.cmdSel = 0; v.confirm = null; };
 
   // ---- the stops, in Tab order, each with what Enter does there (lists have no action of their own)
   const act = {};
@@ -77,7 +93,7 @@ export function renderDialog(v, cx) {
       reg("choose", (cx) => v.pick(cx, c.project));
     }
   }
-  if (v.error && v.login) reg("login", () => { run("tab.new", { name: "sbx login", argv: ["sbx", "login"] }); closeOverlay(props()?.overlay); });
+  if (v.listError && v.login) reg("login", () => { run("tab.new", { name: "sbx login", argv: ["sbx", "login"] }); closeOverlay(props()?.overlay); });
   if (loaded) {
     reg("list", null);
     if (cur?.kind === "sb") {
@@ -110,13 +126,13 @@ export function renderDialog(v, cx) {
     .child(h_flex().gap(8).items_center()
       .child(div().text_size(11).font_semibold().text_color(t.muted).child("Workspace"))
       .child(div().font_semibold().text_color(c.workspace ? t.foreground : t.accent).child(c.workspace ? baseOf(c.workspace) : "none yet"))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(c.workspace ? `${c.workspace} · agents start in ${c.project}` : `agents start in ${c.project}`))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(tilde(c.workspace ? `${c.workspace} · agents start in ${c.project}` : `agents start in ${c.project}`)))
       .when(c.explicit, (el) => el.child(v.button("auto", "Auto", (_e, cx) => fire("auto", cx), { focused: f("auto") })))
       .child(v.button("change", open && c.workspace ? "Done" : "Change…", (_e, cx) => fire("change", cx), { enabled: Boolean(c.workspace) || !open, focused: f("change") })))
     .when(open, (el) => el.child(h_flex().gap(6).flex_wrap().items_center()
       .children(v.candidates(c.project, c.workspace).map(chip))
       .child(v.button("choose", "Choose…", (_e, cx) => fire("choose", cx), { focused: f("choose") }))))
-    .when(!c.workspace, (el) => el.child(div().text_size(11).text_color(t.accent).child("Click the folder to share between projects (e.g. the parent), then create a sandbox.")));
+    .when(!c.workspace && open, (el) => el.child(div().text_size(11).text_color(t.accent).child("Click the folder to share between projects (e.g. the parent), then create a sandbox.")));
 
   // ---- left: sandboxes (+ new entries)
   const item = (it, n) => {
@@ -138,7 +154,7 @@ export function renderDialog(v, cx) {
 
   // ---- right: the selected sandbox's detail, its commands, and Stop / Delete
   const field = (label, value) => h_flex().gap(8).text_size(12)
-    .child(div().w(70).flex_none().text_color(t.dim).child(label)).child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(value));
+    .child(div().w(70).flex_none().text_color(t.dim).child(label)).child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(tilde(value)));
   const cmdRow = (cm, n) => {
     const sel = n === ci;
     const foc = sel && ring === "cmds";
@@ -176,7 +192,7 @@ export function renderDialog(v, cx) {
   } else if (cur?.kind === "new") {
     right = v_flex().flex_1().min_w(0).gap(12).p(14).rounded(9).bg(t.popover).border_1().border_color(t.border)
       .child(div().text_size(17).font_semibold().text_color(t.foreground).child(`New ${cur.agent.title} sandbox`))
-      .child(div().text_color(t.muted).child(`sbx create ${cur.agent.id} ${c.workspace}`))
+      .child(div().text_color(t.muted).child(tilde(`sbx create ${cur.agent.id} ${c.workspace}`)))
       .child(div().text_size(11).text_color(t.dim).child("Creates the sandbox over this workspace; it does not start anything."))
       .child(h_flex().child(v.button("d-create", v.busy === `create:${cur.agent.id}` ? "Creating…" : "Create", (_e, cx) => fire("create", cx), { primary: true, enabled: !busy, focused: f("create") })));
   } else {
@@ -238,11 +254,11 @@ export function renderDialog(v, cx) {
       .child(div().flex_1().text_size(15).font_semibold().text_color(t.foreground).child(c.space ? `Sandboxes · ${c.space.name}` : "Sandboxes"))
       .child(div().text_size(11).text_color(t.dim).child("Esc")))
     .child(c.remote ? div().text_color(t.muted).child("This space is on another machine; sandboxes run locally.") : workspaceLine())
-    .when(Boolean(v.error), (el) => el.child(h_flex().gap(8).items_center().px(10).py(7).rounded(7).bg(t.raised).text_color(t.blocked).text_size(12).flex_none()
-      .child(div().flex_1().child(v.error))
-      .when(v.login, (el) => el.child(v.button("login", "sbx login", (_e, cx) => fire("login", cx), { focused: f("login") })))))
+    .when(Boolean(error), (el) => el.child(h_flex().gap(8).items_center().px(10).py(7).rounded(7).bg(t.raised).text_color(t.blocked).text_size(12).flex_none()
+      .child(div().flex_1().child(tilde(error)))
+      .when(Boolean(v.listError) && v.login,(el) => el.child(v.button("login", "sbx login", (_e, cx) => fire("login", cx), { focused: f("login") })))))
     .child(v_flex().flex_1().min_h(0)
-      .child(v.list === null && !v.error ? div().p(10).text_color(t.dim).child("Checking sandboxes…") : h_flex().flex_1().min_h(0).gap(12).items_stretch().child(left).child(right)))
+      .child(v.list === null && !v.listError ?div().p(10).text_color(t.dim).child("Checking sandboxes…") : h_flex().flex_1().min_h(0).gap(12).items_stretch().child(left).child(right)))
     .child(h_flex().gap(10).items_center().flex_none()
       .child(h_flex().id("skip").gap(6).items_center().cursor_pointer().on_click((_e, cx) => fire("skip", cx))
         .child(div().w(13).h(13).flex_none().rounded(3).border_1().when(f("skip"), (el) => el.border_2()).border_color(f("skip") ? t.accent : t.input).bg(v.skipPrompts ? t.accent : t.raised))

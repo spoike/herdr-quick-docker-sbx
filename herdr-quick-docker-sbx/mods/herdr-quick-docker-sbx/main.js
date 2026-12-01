@@ -75,6 +75,7 @@ export default class QuickDockerSbx extends View {
     this.skipPrompts = false;
     this.AGENTS = AGENTS;
     this.sel = 0;
+    this.selKey = null; // the selected entry (see ui.js); `sel` is its last position
     this.cmdSel = 0;
     this.ring = "list"; // which stop has the (virtual) keyboard focus: see ui.js
     this.lastList = "list";
@@ -82,7 +83,8 @@ export default class QuickDockerSbx extends View {
     this.installed = null;
     this.showAll = false;
     this.list = null;
-    this.error = null;
+    this.error = null; // from an action; stays until the next one
+    this.listError = null; // from `sbx ls`; every refresh sets or clears it
     this.login = false;
     this.busy = null;
     this.confirm = null;
@@ -115,17 +117,17 @@ export default class QuickDockerSbx extends View {
         const r = await exec("sbx", ["ls", "--json"]);
         if (r.code !== 0) {
           this.login = /not signed in|sbx login/i.test(`${r.stderr}${r.stdout}`);
-          this.error = this.login ? "Not signed in to Docker." : message(r) || `sbx ls failed (exit ${r.code})`;
+          this.listError = this.login ? "Not signed in to Docker." : message(r) || `sbx ls failed (exit ${r.code})`;
           this.list = null;
         } else {
           this.list = parseList(r.stdout);
-          this.error = null;
+          this.listError = null;
           this.login = false;
         }
       } catch (e) {
         this.list = null;
         this.login = false;
-        this.error = `Could not run sbx: ${e}. Install Docker Sandboxes and make sure sbx is on your PATH.`;
+        this.listError = `Could not run sbx: ${e}. Install Docker Sandboxes and make sure sbx is on your PATH.`;
       }
       cx.notify();
     });
@@ -142,11 +144,11 @@ export default class QuickDockerSbx extends View {
     return (here.find((p) => p.focused) ?? here[0])?.cwd || s.folder || null;
   }
 
-  // The chosen workspace, else the sandbox workspace holding the project (longest wins).
+  // The chosen workspace while it holds the project, else the sandbox workspace that does (longest wins).
   workspace(project) {
     const s = this.space();
     const chosen = s && shared(MAP)?.[s.id]?.workspace;
-    if (chosen) return chosen;
+    if (chosen && within(project, chosen)) return chosen;
     return (this.list ?? []).map((b) => b.workspace)
       .filter((w) => usable(w) && within(project, w))
       .sort((a, b) => norm(b).length - norm(a).length)[0] ?? null;
@@ -261,6 +263,7 @@ export default class QuickDockerSbx extends View {
 
   act(cx, verb, sb) {
     this.busy = `${verb}:${sb.name}`;
+    this.error = null;
     this.confirm = null;
     cx.notify();
     cx.spawn(async (cx) => {

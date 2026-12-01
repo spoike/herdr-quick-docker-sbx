@@ -6,10 +6,10 @@ A dialog that shows the Docker Sandboxes (`sbx`) over the current Herdr space's 
 
 ## What you see
 
-A dialog, 780 × 580 px, `popover` background, 18 px padding, 10 px gap, text 13 px. Top to bottom:
+A dialog, 780 × 580 px, `popover` background, 18 px padding, 10 px gap, text 13 px. Paths are shown with the home folder as `~`. Top to bottom:
 
 1. **Title row:** "Sandboxes · <space name>" (15 px, semibold) and "Esc" at the right (11 px, `dim`).
-2. **Workspace line:** "Workspace", the workspace's folder name (semibold), its full path and "agents start in <project>" (11 px, `dim`, truncated), an **Auto** button (only after a manual choice) and **Change…**. Folder pills (one per folder from the project up to, not including, home, plus workspaces existing sandboxes use, plus **Choose…** for the system folder picker) show only after **Change…**, or when no workspace covers the project yet (then the line says to click the folder and create a sandbox).
+2. **Workspace line:** "Workspace", the workspace's folder name (semibold), its full path and "agents start in <project>" (11 px, `dim`, truncated), an **Auto** button (only after a manual choice) and **Change…**. Folder pills (one per folder from the project up to, not including, home, plus workspaces existing sandboxes use, plus **Choose…** for the system folder picker) show only after **Change…**, or once the list has loaded and no workspace covers the project (then the line says to click the folder and create a sandbox).
 3. **Error line** (only on failure): `raised` background, `blocked` text; with an **sbx login** button when sbx isn't signed in.
 4. **Two columns** (the selected command row shows its **Tab / Here / Split →** buttons):
    - **Left, 210 px:** one 40 px row per sandbox over the workspace (running ones first): status dot (`working` when running, else `dim`), name, status. Then one "+ new <agent> sandbox" row (`accent`) for each installed agent with no sandbox here. The selected row has a `selected` background.
@@ -32,10 +32,13 @@ A dialog, 780 × 580 px, `popover` background, 18 px padding, 10 px gap, text 13
 - **bash is in every sandbox:** the `bash` command runs in the selected sandbox, so there is no "+ new shell sandbox" entry (an existing `shell-…` sandbox is still listed and runs `bash`). A "+ new" entry exists only for an agent with no sandbox over this workspace.
 - **Which agents get a "+ new" entry:** those installed on this computer per `knownAgents()` (all, until it answers).
 - **Project folder:** the focused terminal's folder if in the shown space, else the first terminal's folder there, else the space's folder.
-- **Workspace:** the folder clicked for this space (remembered across restarts in `shared("herdr-quick-docker-sbx.map")`); otherwise the workspace of an existing sandbox that contains the project folder (longest match wins). **Auto** forgets the choice. Pills are only offered for folders that contain the project folder.
+- **Workspace:** the folder clicked for this space (remembered across restarts in `shared("herdr-quick-docker-sbx.map")`); otherwise the workspace of an existing sandbox that contains the project folder (longest match wins). A clicked folder is used only while it contains the project folder (outside it the automatic rule applies; the choice is kept). **Auto** forgets the choice. Pills are only offered for folders that contain the project folder.
 - **Create** runs `sbx create --no-progress <agent> <workspace>` (up to 10 minutes), then refreshes; it does not start anything. **Stop** runs `sbx stop <name>`. **Delete** asks once, then `sbx rm --force <name>`.
 - **Refresh:** `sbx ls --json` on open and every 5 seconds. Not signed in: "Not signed in to Docker." and an **sbx login** button (opens a tab running `sbx login`). `sbx` missing: an error telling the person to install Docker Sandboxes.
 - **Remote spaces:** "This space is on another machine; sandboxes run locally." and nothing to start.
+
+- **Selection** follows its entry, not its position: it stays on the same sandbox when the list re-sorts, and a created sandbox takes over from its "+ new" row.
+- **Errors:** a failed create, stop, delete or launch stays on the error line until the next action; an `sbx ls` error clears when a refresh succeeds and shows first.
 
 ## Built from
 
@@ -48,6 +51,8 @@ A dialog, 780 × 580 px, `popover` background, 18 px padding, 10 px gap, text 13
 
 ## Watch out
 
+- **`~` is for display only:** the commands run, and `sbx` receives, the full path (a quoted `~` would not expand).
+- **Keep the two errors apart** (`listError` from the 5-second refresh, `error` from actions), or the refresh wipes action errors.
 - **Tested on macOS only.** The shortcut in `keys.json` is `cmd-shift-s`.
 - **A sandbox's workspace is fixed at creation** and mounted at the same absolute path inside. To share one between projects its workspace must be a parent of them all. Agents start in the project through `sbx exec -w`.
 - **A sandbox is built for one agent** (`claude-acme`, `codex-acme`) and only has that agent's CLI plus `bash`. Running another agent in it fails ("not found"), so the dialog offers only those two; use a new sandbox for another agent. Installing an agent into a sandbox with npm works but was dropped to keep this simple (a localhost OAuth callback can't reach the sandbox either; sbx uses stored secrets).
@@ -64,6 +69,10 @@ A dialog, 780 × 580 px, `popover` background, 18 px padding, 10 px gap, text 13
 
 ## Done when
 
+- No path in the dialog shows the home folder's real name; the launched command still has the full path.
+- A failed **Create** still shows its error after the next refresh.
+- With the second sandbox selected, a change in which one is running keeps the selection on the same sandbox.
+- A folder chosen for a space is ignored while the space is outside it, and used again once back.
 - `herdr-app check mods/herdr-quick-docker-sbx` passes and `herdr-app status` shows no errors.
 - `cmd-shift-s` opens the dialog; Esc closes it.
 - In a space under a folder that existing sandboxes cover, those sandboxes are listed without a click, and no folder pills show.
