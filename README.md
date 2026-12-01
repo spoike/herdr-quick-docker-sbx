@@ -1,12 +1,10 @@
-# herdr-mods
+# Docker Sandboxes Switcher
 
-Mods for the [Herdr](https://herdr.dev) app.
+A mod for the [Herdr](https://herdr.dev) app. Press `cmd-shift-s` to see the [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) that cover the current space's folder, then run the sandbox's agent or `bash` in it: in a new tab, a split or the current terminal.
 
-## [Docker Sandboxes Switcher](herdr-quick-docker-sbx/)
+![Docker Sandboxes Switcher](preview.png)
 
-Press `cmd-shift-s` to see the [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) that cover the current space's folder, then run the sandbox's agent or `bash` in it: in a new tab, a split or the current terminal.
-
-**Install:** give your agent the link to the [`herdr-quick-docker-sbx`](herdr-quick-docker-sbx/) folder and ask it to add the mod. The [recipe](herdr-quick-docker-sbx/RECIPE.md) describes how it behaves.
+**Install:** give your agent the link to this repository and ask it to add the mod. The [recipe](RECIPE.md) describes how it behaves.
 
 **Needs:** the `sbx` CLI, signed in. Tested on macOS only.
 
