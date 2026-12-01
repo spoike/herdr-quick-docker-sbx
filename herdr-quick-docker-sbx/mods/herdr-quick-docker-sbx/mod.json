@@ -1,0 +1,2 @@
+{ "place": "none", "title": "Docker Sandboxes Switcher", "overlay": { "kind": "dialog", "width": 780, "height": 580 },
+  "palette": [{ "title": "Docker Sandboxes Switcher", "command": "mod.open", "args": { "name": "herdr-quick-docker-sbx" }, "words": "sbx sandbox docker agent" }] }

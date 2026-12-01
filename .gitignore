@@ -1,0 +1,7 @@
+# written by Herdr into mod folders
+gpui-kit.d.ts
+herdr.d.ts
+jsconfig.json
+.claude/
+*.error
+.DS_Store
